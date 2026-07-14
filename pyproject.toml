@@ -1,0 +1,51 @@
+[project]
+name = "weixin-ilink-client"
+version = "0.1.0"
+description = "Unofficial typed async Python client for WeChat iLink ClawBot integrations."
+readme = "README.md"
+license = "MIT"
+authors = [
+    { name = "Null", email = "pylindex@qq.com" },
+]
+requires-python = ">=3.11"
+dependencies = [
+    "cryptography>=43.0.0",
+    "httpx>=0.27.0",
+    "qrcode>=8.0",
+]
+
+[project.urls]
+Repository = "https://github.com/69gg/weixin-ilink-client"
+Issues = "https://github.com/69gg/weixin-ilink-client/issues"
+
+[project.scripts]
+weixin-ilink = "weixin_ilink_client.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.15.0",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.11.0",
+    "types-qrcode>=8.2.0.20260518",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.26,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src", "tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
