@@ -25,5 +25,23 @@ Outbound media is encrypted with AES-128-ECB and PKCS7 padding. The library
 supports both base64(raw key) and base64(ASCII hexadecimal key) forms observed
 on inbound messages. It emits the latter form used by the compatibility target.
 
-Quoted replies and outbound voice do not have a compatible 2.4.6 wire behavior
-and therefore raise `UnsupportedCapabilityError` instead of silently degrading.
+Each inbound `MessageItem` may carry `ref_msg` with a summary `title` and one
+nested `message_item`. The client parses that structure as `RefMessage` and can
+attach a caller-provided text preview to outbound text or media items. The wire
+shape is:
+
+```json
+{
+  "type": 1,
+  "text_item": {"text": "reply"},
+  "ref_msg": {
+    "title": "quoted message",
+    "message_item": {"type": 1, "text_item": {"text": "original"}}
+  }
+}
+```
+
+The protocol embeds quoted content rather than resolving a message ID. The
+legacy `reply_to=<id>` argument therefore remains unsupported; integrations
+must resolve the ID in their own scoped history and pass a `RefMessage`.
+Outbound voice remains unsupported.

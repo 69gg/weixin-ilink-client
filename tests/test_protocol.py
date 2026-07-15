@@ -14,7 +14,7 @@ def test_sanitize_bot_agent_filters_invalid_tokens() -> None:
     assert sanitize_bot_agent("Undefined/3.8.1 (runtime) bad-token") == (
         "Undefined/3.8.1 (runtime)"
     )
-    assert sanitize_bot_agent("not-a-product") == "weixin-ilink-client/0.1.0"
+    assert sanitize_bot_agent("not-a-product") == "weixin-ilink-client/0.1.1"
 
 
 @pytest.mark.asyncio

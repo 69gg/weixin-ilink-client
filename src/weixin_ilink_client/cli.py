@@ -13,6 +13,7 @@ import qrcode
 
 from weixin_ilink_client.auth import QrLoginManager
 from weixin_ilink_client.client import AsyncWeixinIlinkClient
+from weixin_ilink_client.constants import DEFAULT_CLI_BOT_AGENT
 from weixin_ilink_client.errors import WeixinIlinkError
 from weixin_ilink_client.protocol import IlinkTransport
 from weixin_ilink_client.state import (
@@ -86,9 +87,7 @@ async def _dispatch(args: argparse.Namespace) -> int:
 
 
 async def _login(store: JsonCredentialStore, alias: str) -> int:
-    manager = QrLoginManager(
-        transport=IlinkTransport(bot_agent="weixin-ilink-client-cli/0.1.0")
-    )
+    manager = QrLoginManager(transport=IlinkTransport(bot_agent=DEFAULT_CLI_BOT_AGENT))
     try:
         local_tokens = await store.local_tokens()
         session = await manager.start(local_tokens=local_tokens)
@@ -138,7 +137,7 @@ async def _listen(store: JsonCredentialStore, state_dir: Path, alias: str) -> in
     runtime_state = JsonStateStore(state_dir / f"{_safe_alias(alias)}.state.json")
     client = AsyncWeixinIlinkClient(
         credentials,
-        transport=IlinkTransport(bot_agent="weixin-ilink-client-cli/0.1.0"),
+        transport=IlinkTransport(bot_agent=DEFAULT_CLI_BOT_AGENT),
         state_store=runtime_state,
     )
 

@@ -27,6 +27,7 @@ from weixin_ilink_client import (
     AsyncWeixinIlinkClient,
     InboundMessage,
     JsonStateStore,
+    RefMessage,
     WeixinCredentials,
 )
 
@@ -42,6 +43,12 @@ async def main() -> None:
 
     async def handle(message: InboundMessage) -> None:
         print(message.text)
+        reference = RefMessage.from_text("引用消息", message.text)
+        await client.send_text(
+            message.from_user_id,
+            "收到",
+            reference=reference,
+        )
 
     async with AsyncWeixinIlinkClient(credentials, state_store=state) as client:
         await client.run(handle)
@@ -77,8 +84,10 @@ atomically with mode `0600`.
   per-peer context tokens, deduplication, and the `-14` cooldown behavior.
 - Text send, images, videos, files, inbound voice transcript/raw SILK, and
   typing indicators.
+- Typed inbound `ref_msg` parsing and content-based quoted references for
+  outbound text or media messages.
 - AES-128-ECB with PKCS7 padding for iLink CDN upload and download.
-- Explicit errors for unsupported quoted replies and outbound voice.
+- Explicit errors for unresolved message-ID-only replies and outbound voice.
 
 The compatibility target is `@tencent-weixin/openclaw-weixin` 2.4.6. This is a
 protocol compatibility marker, not a claim that this package is the official

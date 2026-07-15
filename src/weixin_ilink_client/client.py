@@ -39,6 +39,7 @@ from weixin_ilink_client.types import (
     MessageItemType,
     MessageState,
     MessageType,
+    RefMessage,
     SendReceipt,
     TypingStatus,
     UpdateBatch,
@@ -229,6 +230,7 @@ class AsyncWeixinIlinkClient:
         context_token: str | None = None,
         run_id: str | None = None,
         reply_to: str | int | None = None,
+        reference: RefMessage | None = None,
     ) -> SendReceipt:
         if reply_to is not None:
             raise UnsupportedCapabilityError(
@@ -236,7 +238,12 @@ class AsyncWeixinIlinkClient:
             )
         if not text:
             raise ConfigurationError("text message cannot be empty")
-        item = {"type": int(MessageItemType.TEXT), "text_item": {"text": text}}
+        item: dict[str, Any] = {
+            "type": int(MessageItemType.TEXT),
+            "text_item": {"text": text},
+        }
+        if reference is not None:
+            item["ref_msg"] = _reference_mapping(reference)
         return await self._send_item(
             peer_id,
             item,
@@ -255,6 +262,7 @@ class AsyncWeixinIlinkClient:
         context_token: str | None = None,
         run_id: str | None = None,
         reply_to: str | int | None = None,
+        reference: RefMessage | None = None,
     ) -> SendReceipt:
         if reply_to is not None:
             raise UnsupportedCapabilityError(
@@ -267,7 +275,9 @@ class AsyncWeixinIlinkClient:
                 caption,
                 context_token=token,
                 run_id=run_id,
+                reference=reference,
             )
+            reference = None
         uploaded = await upload_media(
             self.transport,
             self.credentials,
@@ -278,9 +288,12 @@ class AsyncWeixinIlinkClient:
             cdn_base_url=self.options.cdn_base_url,
             maximum_bytes=self.options.media_max_bytes,
         )
+        item = uploaded_media_item(uploaded)
+        if reference is not None:
+            item["ref_msg"] = _reference_mapping(reference)
         return await self._send_item(
             peer_id,
-            uploaded_media_item(uploaded),
+            item,
             context_token=token,
             run_id=run_id,
         )
@@ -403,6 +416,25 @@ def _response_message(response: Mapping[str, Any]) -> str:
 
 def _optional_string(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
+
+
+def _reference_mapping(reference: RefMessage) -> dict[str, Any]:
+    item = reference.message_item
+    if item is None or item.type is not MessageItemType.TEXT or not item.text:
+        raise UnsupportedCapabilityError(
+            "outbound quoted replies require a non-empty text preview"
+        )
+    payload: dict[str, Any] = {
+        "message_item": {
+            "type": int(MessageItemType.TEXT),
+            "text_item": {"text": item.text},
+        }
+    }
+    if item.msg_id:
+        payload["message_item"]["msg_id"] = item.msg_id
+    if reference.title:
+        payload["title"] = reference.title
+    return payload
 
 
 def _validate_credentials(credentials: WeixinCredentials) -> None:

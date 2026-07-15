@@ -15,6 +15,7 @@ import httpx
 from weixin_ilink_client.constants import (
     DEFAULT_API_BASE_URL,
     DEFAULT_API_TIMEOUT_SECONDS,
+    DEFAULT_BOT_AGENT,
     DEFAULT_BOT_TYPE,
     DEFAULT_CONFIG_TIMEOUT_SECONDS,
     DEFAULT_LONG_POLL_TIMEOUT_SECONDS,
@@ -42,7 +43,7 @@ def sanitize_bot_agent(raw: str | None) -> str:
     """Return a wire-safe UA-style ``bot_agent`` value."""
 
     if not raw or not raw.strip():
-        return "weixin-ilink-client/0.1.0"
+        return DEFAULT_BOT_AGENT
 
     raw_tokens = raw.strip().split()
     tokens: list[str] = []
@@ -79,7 +80,7 @@ def sanitize_bot_agent(raw: str | None) -> str:
     if pending_product:
         accepted.append(pending_product)
     if not accepted:
-        return "weixin-ilink-client/0.1.0"
+        return DEFAULT_BOT_AGENT
 
     result: list[str] = []
     current_bytes = 0
@@ -89,7 +90,7 @@ def sanitize_bot_agent(raw: str | None) -> str:
             break
         result.append(token)
         current_bytes += addition
-    return " ".join(result) or "weixin-ilink-client/0.1.0"
+    return " ".join(result) or DEFAULT_BOT_AGENT
 
 
 class IlinkTransport:

@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 from typing import Any
 
+_MAX_REFERENCE_DEPTH = 3
+
 
 class QrStatus(StrEnum):
     """Statuses returned by ``get_qrcode_status``."""
@@ -116,12 +118,14 @@ class CdnMedia:
 @dataclass(frozen=True, slots=True)
 class MessageItem:
     type: MessageItemType
+    msg_id: str = ""
     text: str = ""
     media: CdnMedia | None = None
     file_name: str = ""
     voice_transcript: str = ""
     voice_encoding: int = 0
     image_aes_key_hex: str = ""
+    ref_msg: RefMessage | None = None
     raw: Mapping[str, Any] = field(default_factory=dict, repr=False)
 
     @property
@@ -135,6 +139,15 @@ class MessageItem:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> MessageItem:
+        return cls._from_mapping(value, reference_depth=0)
+
+    @classmethod
+    def _from_mapping(
+        cls,
+        value: Mapping[str, Any],
+        *,
+        reference_depth: int,
+    ) -> MessageItem:
         raw_type = _integer(value.get("type"))
         try:
             item_type = MessageItemType(raw_type)
@@ -146,6 +159,7 @@ class MessageItem:
         voice_item = _mapping(value.get("voice_item"))
         file_item = _mapping(value.get("file_item"))
         video_item = _mapping(value.get("video_item"))
+        raw_ref_msg = _mapping(value.get("ref_msg"))
 
         media_source: Mapping[str, Any] = {}
         if item_type is MessageItemType.IMAGE:
@@ -157,15 +171,64 @@ class MessageItem:
         elif item_type is MessageItemType.VIDEO:
             media_source = _mapping(video_item.get("media"))
 
+        ref_msg = (
+            RefMessage._from_mapping(
+                raw_ref_msg,
+                reference_depth=reference_depth + 1,
+            )
+            if raw_ref_msg and reference_depth < _MAX_REFERENCE_DEPTH
+            else None
+        )
+
         return cls(
             type=item_type,
+            msg_id=_string(value.get("msg_id")),
             text=_string(text_item.get("text")),
             media=CdnMedia.from_mapping(media_source) if media_source else None,
             file_name=_string(file_item.get("file_name")),
             voice_transcript=_string(voice_item.get("text")),
             voice_encoding=_integer(voice_item.get("encode_type")),
             image_aes_key_hex=_string(image_item.get("aeskey")),
+            ref_msg=ref_msg,
             raw=dict(value),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RefMessage:
+    """Quoted-message metadata embedded in a wire ``MessageItem``."""
+
+    title: str = ""
+    message_item: MessageItem | None = None
+
+    @classmethod
+    def from_text(cls, title: str, text: str) -> RefMessage:
+        """Build a safe text preview for an outbound quoted reply."""
+
+        return cls(
+            title=title,
+            message_item=MessageItem(type=MessageItemType.TEXT, text=text),
+        )
+
+    @classmethod
+    def _from_mapping(
+        cls,
+        value: Mapping[str, Any],
+        *,
+        reference_depth: int,
+    ) -> RefMessage:
+        raw_item = value.get("message_item")
+        message_item = (
+            MessageItem._from_mapping(
+                raw_item,
+                reference_depth=reference_depth,
+            )
+            if isinstance(raw_item, Mapping)
+            else None
+        )
+        return cls(
+            title=_string(value.get("title")),
+            message_item=message_item,
         )
 
 

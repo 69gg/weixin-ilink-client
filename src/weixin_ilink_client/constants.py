@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Final
 
+PACKAGE_VERSION: Final = "0.1.1"
 PROTOCOL_COMPAT_VERSION: Final = "2.4.6"
+DEFAULT_BOT_AGENT: Final = f"weixin-ilink-client/{PACKAGE_VERSION}"
+DEFAULT_CLI_BOT_AGENT: Final = f"weixin-ilink-client-cli/{PACKAGE_VERSION}"
 ILINK_APP_ID: Final = "bot"
 DEFAULT_API_BASE_URL: Final = "https://ilinkai.weixin.qq.com"
 DEFAULT_CDN_BASE_URL: Final = "https://novac2c.cdn.weixin.qq.com/c2c"
