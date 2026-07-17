@@ -16,6 +16,9 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from weixin_ilink_client.constants import (
     DEFAULT_CDN_BASE_URL,
     DEFAULT_MEDIA_MAX_BYTES,
+    DEFAULT_VOICE_BITS_PER_SAMPLE,
+    DEFAULT_VOICE_SAMPLE_RATE,
+    SILK_ENCODING_TYPE,
 )
 from weixin_ilink_client.errors import (
     HttpError,
@@ -111,10 +114,8 @@ async def upload_media(
     maximum_bytes: int = DEFAULT_MEDIA_MAX_BYTES,
     maximum_attempts: int = 3,
 ) -> UploadedMedia:
-    """Encrypt and upload one image, video, or file."""
+    """Encrypt and upload one image, video, file, or voice payload."""
 
-    if kind is MediaKind.VOICE:
-        raise UnsupportedCapabilityError("outbound voice is not supported by iLink")
     if len(content) > maximum_bytes:
         raise MediaTooLargeError(len(content), maximum_bytes)
     if not content:
@@ -123,6 +124,7 @@ async def upload_media(
         MediaKind.IMAGE: UploadMediaType.IMAGE,
         MediaKind.VIDEO: UploadMediaType.VIDEO,
         MediaKind.FILE: UploadMediaType.FILE,
+        MediaKind.VOICE: UploadMediaType.VOICE,
     }[kind]
     file_key = secrets.token_hex(16)
     aes_key = secrets.token_bytes(_AES_KEY_BYTES)
@@ -250,6 +252,37 @@ def uploaded_media_item(uploaded: UploadedMedia) -> dict[str, Any]:
             },
         }
     raise UnsupportedCapabilityError("outbound voice is not supported by iLink")
+
+
+def uploaded_voice_item(
+    uploaded: UploadedMedia,
+    *,
+    duration_ms: int,
+    sample_rate: int = DEFAULT_VOICE_SAMPLE_RATE,
+    bits_per_sample: int = DEFAULT_VOICE_BITS_PER_SAMPLE,
+) -> dict[str, Any]:
+    """Build the wire ``MessageItem`` for an uploaded Tencent SILK voice."""
+
+    if uploaded.kind is not MediaKind.VOICE:
+        raise MediaError("uploaded media is not a voice payload")
+    if duration_ms <= 0:
+        raise MediaError("voice duration must be positive")
+    if sample_rate <= 0 or bits_per_sample <= 0:
+        raise MediaError("voice audio metadata must be positive")
+    return {
+        "type": int(MessageItemType.VOICE),
+        "voice_item": {
+            "media": {
+                "encrypt_query_param": uploaded.download_param,
+                "aes_key": encode_wire_aes_key(uploaded.aes_key),
+                "encrypt_type": 1,
+            },
+            "encode_type": SILK_ENCODING_TYPE,
+            "bits_per_sample": bits_per_sample,
+            "sample_rate": sample_rate,
+            "playtime": duration_ms,
+        },
+    }
 
 
 def _media_metadata(item: MessageItem, kind: MediaKind) -> tuple[str, str]:

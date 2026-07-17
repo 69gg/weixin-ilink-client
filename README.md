@@ -1,8 +1,9 @@
 # weixin-ilink-client
 
 Unofficial, fully typed asynchronous Python client for the WeChat iLink ClawBot
-transport. It implements QR login, cancellable long polling, text and media
-delivery, typing indicators, and durable cursors without requiring OpenClaw.
+transport. It implements QR login, cancellable long polling, text, media, and
+Tencent SILK voice delivery, typing indicators, and durable cursors without
+requiring OpenClaw.
 
 > This project is not affiliated with or endorsed by Tencent or WeChat. The
 > remote iLink service is outside this project's control and may change, limit,
@@ -82,12 +83,18 @@ atomically with mode `0600`.
   token hints.
 - `getupdates` long polling with caller-owned cancellation, durable cursors,
   per-peer context tokens, deduplication, and the `-14` cooldown behavior.
-- Text send, images, videos, files, inbound voice transcript/raw SILK, and
-  typing indicators.
+- Text send, images, videos, files, inbound voice transcript/raw SILK, outbound
+  Tencent SILK voice, and typing indicators.
 - Typed inbound `ref_msg` parsing and content-based quoted references for
   outbound text or media messages.
 - AES-128-ECB with PKCS7 padding for iLink CDN upload and download.
-- Explicit errors for unresolved message-ID-only replies and outbound voice.
+- Explicit errors for unresolved message-ID-only replies and malformed voice
+  payloads.
+
+Outbound voice uses `send_voice()` with already encoded Tencent SILK bytes and
+an accurate duration in milliseconds. Audio decoding, resampling, and SILK
+encoding remain the responsibility of the integrating application so this SDK
+does not impose a multimedia toolchain.
 
 The compatibility target is `@tencent-weixin/openclaw-weixin` 2.4.6. This is a
 protocol compatibility marker, not a claim that this package is the official

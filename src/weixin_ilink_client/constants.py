@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Final
 
-PACKAGE_VERSION: Final = "0.1.1"
+PACKAGE_VERSION: Final = "0.1.2"
 PROTOCOL_COMPAT_VERSION: Final = "2.4.6"
 DEFAULT_BOT_AGENT: Final = f"weixin-ilink-client/{PACKAGE_VERSION}"
 DEFAULT_CLI_BOT_AGENT: Final = f"weixin-ilink-client-cli/{PACKAGE_VERSION}"
@@ -21,6 +21,10 @@ STALE_TOKEN_ERROR_CODE: Final = -14
 QR_SESSION_TTL_SECONDS: Final = 5 * 60.0
 MAX_LOCAL_LOGIN_TOKENS: Final = 10
 SEEN_MESSAGE_LIMIT: Final = 2048
+TENCENT_SILK_HEADER: Final = b"\x02#!SILK_V3"
+SILK_ENCODING_TYPE: Final = 6
+DEFAULT_VOICE_SAMPLE_RATE: Final = 24_000
+DEFAULT_VOICE_BITS_PER_SAMPLE: Final = 16
 
 
 def encode_client_version(version: str) -> int:

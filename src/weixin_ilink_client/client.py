@@ -14,11 +14,15 @@ from weixin_ilink_client.constants import (
     DEFAULT_LONG_POLL_TIMEOUT_SECONDS,
     DEFAULT_MEDIA_MAX_BYTES,
     DEFAULT_STALE_TOKEN_PAUSE_SECONDS,
+    DEFAULT_VOICE_BITS_PER_SAMPLE,
+    DEFAULT_VOICE_SAMPLE_RATE,
     STALE_TOKEN_ERROR_CODE,
+    TENCENT_SILK_HEADER,
 )
 from weixin_ilink_client.errors import (
     ApiError,
     ConfigurationError,
+    MediaError,
     RequestTimeoutError,
     SessionPausedError,
     TransportError,
@@ -28,6 +32,7 @@ from weixin_ilink_client.media import (
     download_media,
     upload_media,
     uploaded_media_item,
+    uploaded_voice_item,
 )
 from weixin_ilink_client.protocol import IlinkTransport
 from weixin_ilink_client.state import MemoryStateStore, StateStore
@@ -268,6 +273,10 @@ class AsyncWeixinIlinkClient:
             raise UnsupportedCapabilityError(
                 "iLink does not support quoted replies (reply_to)"
             )
+        if kind is MediaKind.VOICE:
+            raise UnsupportedCapabilityError(
+                "use send_voice() for outbound voice metadata"
+            )
         token = await self._context_token(peer_id, context_token)
         if caption:
             await self.send_text(
@@ -289,6 +298,58 @@ class AsyncWeixinIlinkClient:
             maximum_bytes=self.options.media_max_bytes,
         )
         item = uploaded_media_item(uploaded)
+        if reference is not None:
+            item["ref_msg"] = _reference_mapping(reference)
+        return await self._send_item(
+            peer_id,
+            item,
+            context_token=token,
+            run_id=run_id,
+        )
+
+    async def send_voice(
+        self,
+        peer_id: str,
+        content: bytes,
+        *,
+        duration_ms: int,
+        sample_rate: int = DEFAULT_VOICE_SAMPLE_RATE,
+        bits_per_sample: int = DEFAULT_VOICE_BITS_PER_SAMPLE,
+        context_token: str | None = None,
+        run_id: str | None = None,
+        reply_to: str | int | None = None,
+        reference: RefMessage | None = None,
+    ) -> SendReceipt:
+        """Upload and send one Tencent SILK voice message."""
+
+        if reply_to is not None:
+            raise UnsupportedCapabilityError(
+                "iLink does not support quoted replies (reply_to)"
+            )
+        if len(content) <= len(TENCENT_SILK_HEADER) or not content.startswith(
+            TENCENT_SILK_HEADER
+        ):
+            raise MediaError("voice content must be Tencent SILK")
+        _require_positive_int(duration_ms, "voice duration")
+        _require_positive_int(sample_rate, "voice sample rate")
+        _require_positive_int(bits_per_sample, "voice bits per sample")
+        token = await self._context_token(peer_id, context_token)
+        uploaded = await upload_media(
+            self.transport,
+            self.credentials,
+            peer_id=peer_id,
+            content=content,
+            kind=MediaKind.VOICE,
+            file_name="voice.silk",
+            cdn_base_url=self.options.cdn_base_url,
+            maximum_bytes=self.options.media_max_bytes,
+        )
+        item = uploaded_voice_item(
+            uploaded,
+            duration_ms=duration_ms,
+            sample_rate=sample_rate,
+            bits_per_sample=bits_per_sample,
+        )
         if reference is not None:
             item["ref_msg"] = _reference_mapping(reference)
         return await self._send_item(
@@ -416,6 +477,11 @@ def _response_message(response: Mapping[str, Any]) -> str:
 
 def _optional_string(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
+
+
+def _require_positive_int(value: int, label: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ConfigurationError(f"{label} must be a positive integer")
 
 
 def _reference_mapping(reference: RefMessage) -> dict[str, Any]:

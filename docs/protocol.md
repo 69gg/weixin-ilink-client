@@ -44,4 +44,10 @@ shape is:
 The protocol embeds quoted content rather than resolving a message ID. The
 legacy `reply_to=<id>` argument therefore remains unsupported; integrations
 must resolve the ID in their own scoped history and pass a `RefMessage`.
-Outbound voice remains unsupported.
+
+Outbound voice accepts Tencent SILK (`\x02#!SILK_V3`) and uses upload media
+type `4`. The resulting item has type `3` and a `voice_item` containing the
+encrypted media reference, SILK encoding type `6`, sample metadata, and an
+accurate `playtime` in milliseconds. Encoding source audio to Tencent SILK is
+intentionally left to the integrating application. This outbound shape is an
+observed iLink extension beyond the 2.4.6 compatibility target's send helpers.

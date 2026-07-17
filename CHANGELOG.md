@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Add typed outbound Tencent SILK voice upload and delivery.
+- Preserve content-based quoted references on outbound voice items.
+- Validate voice payload headers, duration, sample metadata, and media limits.
+
 ## 0.1.1
 
 - Parse typed inbound `ref_msg` quoted-message metadata, including nested media.
