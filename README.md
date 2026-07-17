@@ -28,6 +28,9 @@ from weixin_ilink_client import (
     AsyncWeixinIlinkClient,
     InboundMessage,
     JsonStateStore,
+    MediaKind,
+    OutboundMediaItem,
+    OutboundTextItem,
     RefMessage,
     WeixinCredentials,
 )
@@ -49,6 +52,13 @@ async def main() -> None:
             message.from_user_id,
             "收到",
             reference=reference,
+        )
+        await client.send_items(
+            message.from_user_id,
+            (
+                OutboundTextItem("本次报告"),
+                OutboundMediaItem(MediaKind.IMAGE, b"...", "report.png"),
+            ),
         )
 
     async with AsyncWeixinIlinkClient(credentials, state_store=state) as client:
@@ -85,8 +95,13 @@ atomically with mode `0600`.
   per-peer context tokens, deduplication, and the `-14` cooldown behavior.
 - Text send, images, videos, files, inbound voice transcript/raw SILK, outbound
   Tencent SILK voice, and typing indicators.
+- Ordered multi-item bot messages with bounded concurrent media uploads. This
+  uses the protocol's existing `item_list`; it is not a native expandable
+  merged-forward card and client rendering should be verified before rollout.
 - Typed inbound `ref_msg` parsing and content-based quoted references for
   outbound text or media messages.
+- Retry transient `getuploadurl` and CDN upload failures without retrying
+  deterministic 4xx responses.
 - AES-128-ECB with PKCS7 padding for iLink CDN upload and download.
 - Explicit errors for unresolved message-ID-only replies and malformed voice
   payloads.

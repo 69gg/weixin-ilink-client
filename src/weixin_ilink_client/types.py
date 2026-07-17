@@ -5,7 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
-from typing import Any
+from typing import Any, TypeAlias
+
+from weixin_ilink_client.constants import (
+    DEFAULT_VOICE_BITS_PER_SAMPLE,
+    DEFAULT_VOICE_SAMPLE_RATE,
+)
 
 _MAX_REFERENCE_DEPTH = 3
 
@@ -230,6 +235,30 @@ class RefMessage:
             title=_string(value.get("title")),
             message_item=message_item,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class OutboundTextItem:
+    """One outbound text item in a multi-item bot message."""
+
+    text: str
+    reference: RefMessage | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OutboundMediaItem:
+    """One outbound media item in a multi-item bot message."""
+
+    kind: MediaKind
+    content: bytes
+    file_name: str
+    reference: RefMessage | None = None
+    duration_ms: int | None = None
+    sample_rate: int = DEFAULT_VOICE_SAMPLE_RATE
+    bits_per_sample: int = DEFAULT_VOICE_BITS_PER_SAMPLE
+
+
+OutboundMessageItem: TypeAlias = OutboundTextItem | OutboundMediaItem
 
 
 @dataclass(frozen=True, slots=True)

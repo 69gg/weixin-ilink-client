@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Add typed ordered multi-item bot messages with bounded concurrent uploads.
+- Retry transient `getuploadurl` and CDN upload failures with bounded backoff.
+- Preserve all existing single-item text, media, voice, and reference APIs.
+
 ## 0.1.2
 
 - Add typed outbound Tencent SILK voice upload and delivery.

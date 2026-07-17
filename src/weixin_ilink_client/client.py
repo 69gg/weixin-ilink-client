@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Self
 
@@ -23,6 +23,7 @@ from weixin_ilink_client.errors import (
     ApiError,
     ConfigurationError,
     MediaError,
+    MediaTooLargeError,
     RequestTimeoutError,
     SessionPausedError,
     TransportError,
@@ -44,6 +45,9 @@ from weixin_ilink_client.types import (
     MessageItemType,
     MessageState,
     MessageType,
+    OutboundMediaItem,
+    OutboundMessageItem,
+    OutboundTextItem,
     RefMessage,
     SendReceipt,
     TypingStatus,
@@ -64,6 +68,8 @@ class ClientOptions:
     failure_backoff_seconds: float = 30.0
     failures_before_backoff: int = 3
     media_max_bytes: int = DEFAULT_MEDIA_MAX_BYTES
+    media_upload_attempts: int = 3
+    media_upload_concurrency: int = 3
     cdn_base_url: str = DEFAULT_CDN_BASE_URL
 
 
@@ -296,6 +302,7 @@ class AsyncWeixinIlinkClient:
             file_name=file_name,
             cdn_base_url=self.options.cdn_base_url,
             maximum_bytes=self.options.media_max_bytes,
+            maximum_attempts=self.options.media_upload_attempts,
         )
         item = uploaded_media_item(uploaded)
         if reference is not None:
@@ -343,6 +350,7 @@ class AsyncWeixinIlinkClient:
             file_name="voice.silk",
             cdn_base_url=self.options.cdn_base_url,
             maximum_bytes=self.options.media_max_bytes,
+            maximum_attempts=self.options.media_upload_attempts,
         )
         item = uploaded_voice_item(
             uploaded,
@@ -355,6 +363,70 @@ class AsyncWeixinIlinkClient:
         return await self._send_item(
             peer_id,
             item,
+            context_token=token,
+            run_id=run_id,
+        )
+
+    async def send_items(
+        self,
+        peer_id: str,
+        items: Sequence[OutboundMessageItem],
+        *,
+        context_token: str | None = None,
+        run_id: str | None = None,
+    ) -> SendReceipt:
+        """Upload and send ordered text/media items in one bot message."""
+
+        normalized_items = tuple(items)
+        self._validate_outbound_items(normalized_items)
+        normalized_peer = peer_id.strip()
+        if not normalized_peer:
+            raise ConfigurationError("peer_id cannot be empty")
+        token = await self._context_token(normalized_peer, context_token)
+        semaphore = asyncio.Semaphore(max(1, self.options.media_upload_concurrency))
+
+        async def prepare(item: OutboundMessageItem) -> Mapping[str, Any]:
+            if isinstance(item, OutboundTextItem):
+                prepared: dict[str, Any] = {
+                    "type": int(MessageItemType.TEXT),
+                    "text_item": {"text": item.text},
+                }
+                if item.reference is not None:
+                    prepared["ref_msg"] = _reference_mapping(item.reference)
+                return prepared
+
+            async with semaphore:
+                uploaded = await upload_media(
+                    self.transport,
+                    self.credentials,
+                    peer_id=normalized_peer,
+                    content=item.content,
+                    kind=item.kind,
+                    file_name=item.file_name,
+                    cdn_base_url=self.options.cdn_base_url,
+                    maximum_bytes=self.options.media_max_bytes,
+                    maximum_attempts=self.options.media_upload_attempts,
+                )
+            if item.kind is MediaKind.VOICE:
+                assert item.duration_ms is not None
+                prepared = uploaded_voice_item(
+                    uploaded,
+                    duration_ms=item.duration_ms,
+                    sample_rate=item.sample_rate,
+                    bits_per_sample=item.bits_per_sample,
+                )
+            else:
+                prepared = uploaded_media_item(uploaded)
+            if item.reference is not None:
+                prepared["ref_msg"] = _reference_mapping(item.reference)
+            return prepared
+
+        prepared_items = await asyncio.gather(
+            *(prepare(item) for item in normalized_items)
+        )
+        return await self._send_items(
+            normalized_peer,
+            prepared_items,
             context_token=token,
             run_id=run_id,
         )
@@ -414,10 +486,27 @@ class AsyncWeixinIlinkClient:
         context_token: str | None,
         run_id: str | None,
     ) -> SendReceipt:
+        return await self._send_items(
+            peer_id,
+            (item,),
+            context_token=context_token,
+            run_id=run_id,
+        )
+
+    async def _send_items(
+        self,
+        peer_id: str,
+        items: Sequence[Mapping[str, Any]],
+        *,
+        context_token: str | None,
+        run_id: str | None,
+    ) -> SendReceipt:
         await self._assert_session_active()
         normalized_peer = peer_id.strip()
         if not normalized_peer:
             raise ConfigurationError("peer_id cannot be empty")
+        if not items:
+            raise ConfigurationError("at least one outbound item is required")
         token = await self._context_token(normalized_peer, context_token)
         client_id = f"weixin-ilink-client-{uuid.uuid4()}"
         message: dict[str, Any] = {
@@ -426,7 +515,7 @@ class AsyncWeixinIlinkClient:
             "client_id": client_id,
             "message_type": int(MessageType.BOT),
             "message_state": int(MessageState.FINISH),
-            "item_list": [dict(item)],
+            "item_list": [dict(item) for item in items],
         }
         if token:
             message["context_token"] = token
@@ -434,6 +523,42 @@ class AsyncWeixinIlinkClient:
             message["run_id"] = run_id
         await self.transport.send_message(self.credentials, message)
         return SendReceipt(client_id)
+
+    def _validate_outbound_items(
+        self,
+        items: Sequence[OutboundMessageItem],
+    ) -> None:
+        if not items:
+            raise ConfigurationError("at least one outbound item is required")
+        for item in items:
+            if isinstance(item, OutboundTextItem):
+                if not item.text:
+                    raise ConfigurationError("text message item cannot be empty")
+                if item.reference is not None:
+                    _reference_mapping(item.reference)
+                continue
+            if not isinstance(item, OutboundMediaItem):
+                raise ConfigurationError("unsupported outbound item type")
+            if not item.content:
+                raise MediaError("cannot upload empty media")
+            if len(item.content) > self.options.media_max_bytes:
+                raise MediaTooLargeError(
+                    len(item.content),
+                    self.options.media_max_bytes,
+                )
+            if item.reference is not None:
+                _reference_mapping(item.reference)
+            if item.kind is not MediaKind.VOICE:
+                continue
+            if len(item.content) <= len(
+                TENCENT_SILK_HEADER
+            ) or not item.content.startswith(TENCENT_SILK_HEADER):
+                raise MediaError("voice content must be Tencent SILK")
+            if item.duration_ms is None:
+                raise ConfigurationError("voice duration is required")
+            _require_positive_int(item.duration_ms, "voice duration")
+            _require_positive_int(item.sample_rate, "voice sample rate")
+            _require_positive_int(item.bits_per_sample, "voice bits per sample")
 
     async def _context_token(self, peer_id: str, explicit: str | None) -> str:
         if explicit is not None:

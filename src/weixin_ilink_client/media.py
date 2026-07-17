@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import logging
 import mimetypes
 import secrets
 from pathlib import Path
@@ -45,6 +46,7 @@ from weixin_ilink_client.types import (
 
 _AES_BLOCK_BITS = 128
 _AES_KEY_BYTES = 16
+logger = logging.getLogger(__name__)
 
 
 def aes_ecb_padded_size(plaintext_size: int) -> int:
@@ -129,19 +131,41 @@ async def upload_media(
     file_key = secrets.token_hex(16)
     aes_key = secrets.token_bytes(_AES_KEY_BYTES)
     ciphertext = encrypt_aes_ecb(content, aes_key)
-    response = await transport.get_upload_url(
-        credentials,
-        {
-            "filekey": file_key,
-            "media_type": int(media_type),
-            "to_user_id": peer_id,
-            "rawsize": len(content),
-            "rawfilemd5": hashlib.md5(content, usedforsecurity=False).hexdigest(),
-            "filesize": len(ciphertext),
-            "no_need_thumb": True,
-            "aeskey": aes_key.hex(),
-        },
-    )
+    attempts = max(1, maximum_attempts)
+    upload_url_payload = {
+        "filekey": file_key,
+        "media_type": int(media_type),
+        "to_user_id": peer_id,
+        "rawsize": len(content),
+        "rawfilemd5": hashlib.md5(content, usedforsecurity=False).hexdigest(),
+        "filesize": len(ciphertext),
+        "no_need_thumb": True,
+        "aeskey": aes_key.hex(),
+    }
+    response: dict[str, Any] | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            response = await transport.get_upload_url(
+                credentials,
+                upload_url_payload,
+            )
+            break
+        except HttpError as exc:
+            if 400 <= exc.status_code < 500 or attempt == attempts:
+                raise
+        except TransportError:
+            if attempt == attempts:
+                raise
+        delay = _retry_delay_seconds(attempt)
+        logger.warning(
+            "retrying getuploadurl after transient failure: attempt=%s/%s delay=%.1fs",
+            attempt,
+            attempts,
+            delay,
+        )
+        await asyncio.sleep(delay)
+    if response is None:
+        raise MediaError("getuploadurl did not return a response")
     full_url = _optional_string(response.get("upload_full_url"))
     upload_param = _optional_string(response.get("upload_param"))
     if full_url:
@@ -152,7 +176,6 @@ async def upload_media(
         raise ProtocolError("getuploadurl returned neither URL nor upload parameter")
 
     download_param = ""
-    attempts = max(1, maximum_attempts)
     for attempt in range(1, attempts + 1):
         try:
             download_param = await transport.upload_cdn(upload_url, ciphertext)
@@ -163,7 +186,14 @@ async def upload_media(
         except TransportError:
             if attempt == attempts:
                 raise
-        await asyncio.sleep(min(2 ** (attempt - 1), 4))
+        delay = _retry_delay_seconds(attempt)
+        logger.warning(
+            "retrying CDN upload after transient failure: attempt=%s/%s delay=%.1fs",
+            attempt,
+            attempts,
+            delay,
+        )
+        await asyncio.sleep(delay)
     if not download_param:
         raise MediaError("CDN upload did not return a download parameter")
     return UploadedMedia(
@@ -304,3 +334,7 @@ def _validate_key(key: bytes) -> None:
 
 def _optional_string(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
+
+
+def _retry_delay_seconds(attempt: int) -> float:
+    return float(min(2 ** max(0, attempt - 1), 4))

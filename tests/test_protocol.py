@@ -5,6 +5,7 @@ import json
 import httpx
 import pytest
 
+from weixin_ilink_client.constants import DEFAULT_BOT_AGENT
 from weixin_ilink_client.errors import ApiError
 from weixin_ilink_client.protocol import IlinkTransport, sanitize_bot_agent
 from weixin_ilink_client.types import WeixinCredentials
@@ -14,7 +15,7 @@ def test_sanitize_bot_agent_filters_invalid_tokens() -> None:
     assert sanitize_bot_agent("Undefined/3.8.1 (runtime) bad-token") == (
         "Undefined/3.8.1 (runtime)"
     )
-    assert sanitize_bot_agent("not-a-product") == "weixin-ilink-client/0.1.2"
+    assert sanitize_bot_agent("not-a-product") == DEFAULT_BOT_AGENT
 
 
 @pytest.mark.asyncio

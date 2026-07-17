@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
-from weixin_ilink_client.errors import MediaTooLargeError
+from weixin_ilink_client.errors import (
+    HttpError,
+    MediaTooLargeError,
+    RequestTimeoutError,
+)
 from weixin_ilink_client.media import (
     aes_ecb_padded_size,
     decrypt_aes_ecb,
@@ -68,6 +74,110 @@ async def test_upload_media_contract() -> None:
         await http_client.aclose()
     assert uploaded.download_param == "download-token"
     assert len(captured_ciphertext) == uploaded.ciphertext_size
+
+
+@pytest.mark.asyncio
+async def test_upload_media_retries_transient_getuploadurl_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    get_upload_url_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal get_upload_url_calls
+        if request.url.path.endswith("getuploadurl"):
+            get_upload_url_calls += 1
+            if get_upload_url_calls == 1:
+                raise httpx.ConnectTimeout("temporary timeout", request=request)
+            return httpx.Response(
+                200,
+                json={"upload_full_url": "https://cdn.example/upload"},
+            )
+        return httpx.Response(200, headers={"x-encrypted-param": "download-token"})
+
+    sleep = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    transport = IlinkTransport(http_client=http_client)
+    try:
+        uploaded = await upload_media(
+            transport,
+            WeixinCredentials("account", "token", "https://api.example", "u"),
+            peer_id="peer",
+            content=b"image bytes",
+            kind=MediaKind.IMAGE,
+            file_name="picture.png",
+        )
+    finally:
+        await http_client.aclose()
+
+    assert uploaded.download_param == "download-token"
+    assert get_upload_url_calls == 2
+    sleep.assert_awaited_once_with(1.0)
+
+
+@pytest.mark.asyncio
+async def test_upload_media_does_not_retry_getuploadurl_4xx(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(400, text="bad request")
+
+    sleep = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    transport = IlinkTransport(http_client=http_client)
+    try:
+        with pytest.raises(HttpError):
+            await upload_media(
+                transport,
+                WeixinCredentials("account", "token", "https://api.example", "u"),
+                peer_id="peer",
+                content=b"image bytes",
+                kind=MediaKind.IMAGE,
+                file_name="picture.png",
+            )
+    finally:
+        await http_client.aclose()
+
+    assert calls == 1
+    sleep.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upload_media_stops_after_getuploadurl_attempts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ConnectTimeout("timeout", request=request)
+
+    sleep = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    transport = IlinkTransport(http_client=http_client)
+    try:
+        with pytest.raises(RequestTimeoutError):
+            await upload_media(
+                transport,
+                WeixinCredentials("account", "token", "https://api.example", "u"),
+                peer_id="peer",
+                content=b"image bytes",
+                kind=MediaKind.IMAGE,
+                file_name="picture.png",
+                maximum_attempts=2,
+            )
+    finally:
+        await http_client.aclose()
+
+    assert calls == 2
+    sleep.assert_awaited_once_with(1.0)
 
 
 @pytest.mark.asyncio
